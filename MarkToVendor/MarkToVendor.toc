@@ -1,0 +1,14 @@
+## Interface: 16001
+## Title: Mark to Vendor
+## Notes: Mark bag and bank items for vendor sale, then sell the marked items at a merchant.
+## Author: Brian
+## Version: 0.1.0
+## OptionalDeps: Baganator
+## SavedVariables: VendorMarkDB
+## SavedVariablesPerCharacter: VendorMarkCharDB
+## IconTexture: 133784
+## Category: Inventory
+
+Theme.lua
+Logic.lua
+Core.lua
