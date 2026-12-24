@@ -1,7 +1,7 @@
 # Mark to Vendor — AI Development Handoff
 
 Last updated: 2026-12-24
-Canonical version: **0.1.1** (World of Warcraft **Forever** `16001`)
+Canonical version: **0.1.3** (World of Warcraft **Forever** `16001`)
 Display name: **Mark to Vendor**
 Addon folder: `MarkToVendor`
 Repository: local git only. GitHub repo has not been created. Keep the local project at `C:\Users\Smith\source\repos\ICC-Addons\VendorMark`.
@@ -13,7 +13,7 @@ This file is the entry point for an AI agent picking up Mark to Vendor. Read it 
 
 Mark to Vendor lets the player mark bag and bank items for vendor sale, then sell the marked bag items from a merchant window. It is a Forever-only addon. The in-game name is **Mark to Vendor**. Do not label it VendorMark or ICC VendorMark.
 
-- Mark mode: `/mtv mark` or the **Mark mode** button. While it is on, hover a bag or bank item and press Space to toggle the sale mark. The addon finds the item button with `GetMouseFoci` and consumes Space only while the mouse is over an item. Bag clicks keep their normal pickup behavior. The SELL overlay is visual only and does not take mouse clicks.
+- Mark mode: `/mtv mark` or the **Mark mode** button. While it is on, hover a bag or bank item and press Space to toggle the sale mark. The addon finds the item button with `GetMouseFoci` and consumes Space only while the mouse is over an item. While hovering a bag or bank item in mark mode (out of combat, not dragging an item or typing in chat), the cursor changes to `BUY_CURSOR` for markable/marked items and `BUY_ERROR_CURSOR` for unmarkable items, and resets with `ResetCursor()` when leaving the item or exiting mark mode. Bag clicks keep their normal pickup behavior. The SELL overlay is visual only and does not take mouse clicks.
 - Space stays with the game while chat or another edit box is focused, and while the mouse is away from bag and bank items. In combat, Space stays with the game because `SetPropagateKeyboardInput` is blocked.
 - Marks are stored per character in `VendorMarkCharDB.marks`, keyed by item GUID from `C_Item.GetItemGUID`. Those saved-variable names are kept so existing marks survive the rename.
 - **Sell marked** appears on `MerchantFrame` while the merchant is open. Selling uses `C_Container.UseContainerItem` on bag slots, one item every 0.20 seconds.
@@ -21,7 +21,7 @@ Mark to Vendor lets the player mark bag and bank items for vendor sale, then sel
 - Quest items and items with no vendor value cannot be marked.
 - Rare or better items require a second sell click within 8 seconds when `VendorMarkDB.confirmRare` is true.
 - Bag refresh must skip a nil item button. Forever can enumerate a bag slot before that slot's button exists.
-- Baganator hides the default bags. Mark mode finds Baganator live item buttons under the mouse with `GetMouseFoci`, the same way Baganator lock mode does. SELL labels still paint onto visible `BGRisLive` buttons. Find Baganator backpack and bank views by their global frame names. Do not call `GetName` on every `UIParent` child; Forever includes forbidden frames there. Mark each seen button in `baganatorButtons` **before** calling `hooksecurefunc(button, "SetItemDetails", ...)` (and skip `button.isDummy`), so buttons whose slot reads invalid (keyring bag `-2`, main bank `-1`, unassigned slots) are never hooked repeatedly and never cause a `C stack overflow`.
+- Baganator hides the default bags. Mark mode finds Baganator live item buttons under the mouse with `GetMouseFoci`, the same way Baganator lock mode does. SELL labels still paint onto visible `BGRisLive` buttons. Find Baganator backpack and bank views by their global frame names and cache them in `baganatorViews` (with `HookScript("OnShow")`) so `_G` is never scanned on every bag update. Mark each seen button in `baganatorButtons` **before** calling `hooksecurefunc(button, "SetItemDetails", ...)` (and skip `button.isDummy`), so buttons whose slot reads invalid (keyring bag `-2`, main bank `-1`, unassigned slots) are never hooked repeatedly and never cause a `C stack overflow`. Detach `OnUpdate` completely when mark mode is off; only throttle hover cursor checks at 20 Hz while mark mode is on, and never poll `ns.Refresh()` in `OnUpdate`.
 - The minimap button is created in `Core.lua` as `Mark_to_VendorMinimapButton`. Do not label this addon, its buttons, tooltips, chat text, or slash commands as ICC or ICC Addons.
 - Clicking the minimap button opens a MenuUtil options menu: mark mode, list, clear, sell, and withdraw. Drag moves the button. Position is saved in `VendorMarkDB.minimapAngle`. The button stays visible; an old right-click hide is cleared on load.
 
@@ -58,7 +58,7 @@ cd C:\Users\Smith\source\repos\ICC-Addons\VendorMark
 node C:\Users\Smith\source\repos\.review-tools\lua-run.js tests\run.lua
 ```
 
-Expected result for 0.1.1: **25/25**.
+Expected result for 0.1.3: **37/37**.
 
 Parse Lua 5.1 before shipping:
 

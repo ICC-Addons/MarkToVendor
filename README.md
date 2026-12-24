@@ -1,13 +1,13 @@
 # Mark to Vendor
 
-World of Warcraft addon for **Forever** (Interface `16001`), version `0.1.1`. It works like Diablo IV salvage marking, except the marked items are sold to a vendor.
+World of Warcraft addon for **Forever** (Interface `16001`), version `0.1.3`. It works like Diablo IV salvage marking, except the marked items are sold to a vendor.
 
 Mark items in your bags and bank. When a merchant window is open, **Sell marked** vendors every marked item that is currently in your bags.
 
 ## Use
 
 1. Type `/mtv mark`, or click **Mark mode: off**, so mark mode is on.
-2. Open your bags, hover an item, and press **Space**. Chat says it was marked, and a gold **SELL** label appears on it. Bag clicks keep their normal pickup behavior.
+2. Open your bags, hover an item (the cursor changes to vendor coins for markable items, or dimmed coins for items that cannot be marked), and press **Space**. Chat says it was marked, and a gold **SELL** label appears on it. Bag clicks keep their normal pickup behavior.
 3. Hover the item and press **Space** again to unmark it. Space jumps when the mouse is away from bag and bank items.
 4. Open a merchant and click **Sell marked**.
 5. If a marked item is still in the bank, open the bank and click **Withdraw marked**, then sell again.

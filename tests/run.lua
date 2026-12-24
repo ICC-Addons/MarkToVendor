@@ -79,6 +79,8 @@ do
         function f:SetSize() end
         function f:SetFrameLevel(l) self.level = l end
         function f:GetFrameLevel() return self.level or 1 end
+        function f:SetFrameStrata() end
+        function f:SetPropagateKeyboardInput() end
         function f:RegisterForClicks() end
         function f:RegisterForDrag() end
         function f:EnableMouse() end
@@ -97,10 +99,10 @@ do
 
     _G.UIParent = mockFrame()
     _G.SlashCmdList = {}
-    local eventFrame
+    local lastCreated
     _G.CreateFrame = function()
         local f = mockFrame()
-        eventFrame = f
+        lastCreated = f
         return f
     end
     _G.C_Container = { GetContainerItemInfo = function() return nil end }
@@ -117,6 +119,7 @@ do
         TextButton = function() return mockFrame() end,
     }
     assert(loadfile(prefix .. "MarkToVendor/Core.lua"))("MarkToVendor", ns)
+    local eventFrame = lastCreated
     eventFrame.scripts.OnEvent(eventFrame, "ADDON_LOADED", "MarkToVendor")
 
     local function bagButton(bag, slot, isDummy)
@@ -155,6 +158,88 @@ do
     eq(unassignedBtn.calls, 1, "unassigned SetItemDetails ran cleanly")
 
     _G.Baganator_SingleViewBackpackViewFrameTest = nil
+
+    -- Hover cursor changes to BUY_CURSOR / BUY_ERROR_CURSOR while mark mode is on, and resets when leaving.
+    local currentCursor, resetCount = nil, 0
+    local hoveredFoci = {}
+    local slotItems = {}
+    local slotQuest = {}
+    local slotPrices = {}
+    local cursorHolding = false
+    _G.SetCursor = function(name) currentCursor = name return true end
+    _G.ResetCursor = function() currentCursor = nil resetCount = resetCount + 1 end
+    _G.CursorHasItem = function() return cursorHolding end
+    _G.GetMouseFoci = function() return hoveredFoci end
+    _G.ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot) return { bag = bag, slot = slot } end }
+    _G.C_Item = {
+        GetItemGUID = function(loc) return "guid-" .. loc.bag .. "-" .. loc.slot end,
+        GetItemInfo = function(link)
+            local id = tonumber(tostring(link):match("item:(%d+)"))
+            return "Item", link, 1, 1, 1, "Misc", "Misc", 1, "", 1, slotPrices[id]
+        end,
+    }
+    _G.C_Container = {
+        GetContainerItemInfo = function(bag, slot) return slotItems[bag .. ":" .. slot] end,
+        GetContainerItemQuestInfo = function(bag, slot) return slotQuest[bag .. ":" .. slot] end,
+    }
+
+    local sellableBtn = bagButton(0, 1, false)
+    local questBtn = bagButton(0, 2, false)
+    local emptyBtn = bagButton(0, 3, false)
+    slotItems["0:1"] = { itemID = 101, hyperlink = "|Hitem:101|h[Worn Axe]|h", itemName = "Worn Axe", quality = 1 }
+    slotPrices[101] = 50
+    slotItems["0:2"] = { itemID = 102, hyperlink = "|Hitem:102|h[Quest Note]|h", itemName = "Quest Note", quality = 1 }
+    slotQuest["0:2"] = { isQuestItem = true }
+    slotPrices[102] = 0
+
+    -- Off mark mode: OnUpdate is detached completely (zero idle CPU).
+    eq(eventFrame.scripts.OnUpdate, nil, "no OnUpdate script attached while mark mode is off")
+    hoveredFoci = { sellableBtn }
+
+    -- Turn mark mode on: OnUpdate attaches and hovering markable item shows BUY_CURSOR.
+    ns.SetMarkMode(true)
+    local onUpdate = eventFrame.scripts.OnUpdate
+    ok(type(onUpdate) == "function", "OnUpdate attached while mark mode is on")
+    onUpdate(eventFrame, 0.05)
+    eq(currentCursor, "BUY_CURSOR", "markable item shows BUY_CURSOR in mark mode")
+
+    -- Hovering a quest/unsellable item shows BUY_ERROR_CURSOR.
+    hoveredFoci = { questBtn }
+    onUpdate(eventFrame, 0.05)
+    eq(currentCursor, "BUY_ERROR_CURSOR", "unmarkable item shows BUY_ERROR_CURSOR in mark mode")
+
+    -- Hovering an empty slot resets cursor once (and doesn't spam ResetCursor on later frames).
+    hoveredFoci = { emptyBtn }
+    onUpdate(eventFrame, 0.05)
+    eq(currentCursor, nil, "empty slot resets cursor")
+    local resetsAfterEmpty = resetCount
+    onUpdate(eventFrame, 0.05)
+    eq(resetCount, resetsAfterEmpty, "ResetCursor not spammed when cursor is already clear")
+
+    -- Holding an item on the cursor clears our hover cursor.
+    hoveredFoci = { sellableBtn }
+    onUpdate(eventFrame, 0.05)
+    eq(currentCursor, "BUY_CURSOR")
+    cursorHolding = true
+    onUpdate(eventFrame, 0.05)
+    eq(currentCursor, nil, "dragging an item clears hover cursor")
+    cursorHolding = false
+
+    -- Turning mark mode off resets cursor and detaches OnUpdate immediately.
+    onUpdate(eventFrame, 0.05)
+    eq(currentCursor, "BUY_CURSOR")
+    ns.SetMarkMode(false)
+    eq(currentCursor, nil, "exiting mark mode resets cursor")
+    eq(eventFrame.scripts.OnUpdate, nil, "OnUpdate detached when mark mode turns off")
+
+    -- Unmarked refresh must not call GetContainerItemInfo (fast path when no marks exist).
+    local containerReads = 0
+    _G.C_Container.GetContainerItemInfo = function(bag, slot)
+        containerReads = containerReads + 1
+        return slotItems[bag .. ":" .. slot]
+    end
+    ns.Refresh()
+    eq(containerReads, 0, "Refresh with no marks makes zero GetContainerItemInfo calls")
 end
 
 io.write(string.format("Mark to Vendor tests: %d passed, %d failed, %d total\n", passed, failed, passed + failed))

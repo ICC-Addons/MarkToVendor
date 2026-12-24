@@ -13,9 +13,14 @@ local selling, withdrawing = false, false
 local confirmUntil = 0
 local overlays = setmetatable({}, { __mode = "k" })
 local baganatorButtons = setmetatable({}, { __mode = "k" })
+local baganatorViews = setmetatable({}, { __mode = "k" })
+local baganatorScanNeeded = true
+local lastBaganatorScan = 0
 local BaganatorSlot
 local spaceHeld = false
 local spaceConsumed = false
+local hoverBag, hoverSlot, hoverCursor
+local hoverCursorActive = false
 
 local function Print(msg)
     print(PREFIX .. tostring(msg))
@@ -231,22 +236,31 @@ local function PaintButton(button, bag, slot)
     if not button or not bag or not slot then
         return
     end
-    local overlay = EnsureOverlay(button)
+    local marks = Marks()
+    local marked = false
+    if next(marks) ~= nil then
+        local guid = ItemGUID(bag, slot)
+        marked = guid ~= nil and marks[guid] ~= nil
+    end
+    local overlay = overlays[button]
+    if not marked then
+        if overlay then
+            overlay.border:Hide()
+            overlay.label:Hide()
+            overlay:Hide()
+        end
+        return
+    end
+    overlay = EnsureOverlay(button)
     local level = button:GetFrameLevel() or 1
     if button.widgetContainer and button.widgetContainer.GetFrameLevel then
         level = math.max(level, button.widgetContainer:GetFrameLevel() or level)
     end
     overlay:SetFrameLevel(level + 10)
     overlay.bag, overlay.slot = bag, slot
-    local item = FindLiveItem(bag, slot)
-    local marked = item and Logic.IsMarked(Marks(), item)
-    overlay.border:SetShown(marked and true or false)
-    overlay.label:SetShown(marked and true or false)
-    if (markMode and item) or marked then
-        overlay:Show()
-    else
-        overlay:Hide()
-    end
+    overlay.border:Show()
+    overlay.label:Show()
+    overlay:Show()
 end
 
 BaganatorSlot = function(button)
@@ -353,6 +367,58 @@ local function PropagateKeys(frame, propagate)
     frame:SetPropagateKeyboardInput(propagate)
 end
 
+local function ClearHoverCursor()
+    hoverBag, hoverSlot, hoverCursor = nil, nil, nil
+    if hoverCursorActive then
+        hoverCursorActive = false
+        if ResetCursor then
+            pcall(ResetCursor)
+        elseif SetCursor then
+            pcall(SetCursor, nil)
+        end
+    end
+end
+
+local function UpdateHoverCursor()
+    if not markMode or not db or CombatLocked() or TypingInEditBox() then
+        ClearHoverCursor()
+        return
+    end
+    if CursorHasItem then
+        local ok, holding = pcall(CursorHasItem)
+        if ok and holding then
+            ClearHoverCursor()
+            return
+        end
+    end
+    local _, bag, slot = ItemButtonUnderMouse()
+    if not bag or not slot then
+        ClearHoverCursor()
+        return
+    end
+    if bag ~= hoverBag or slot ~= hoverSlot then
+        hoverBag, hoverSlot = bag, slot
+        local item = FindLiveItem(bag, slot)
+        if not item then
+            hoverCursor = nil
+        elseif Logic.IsMarked(Marks(), item) or Logic.CanMark(item) then
+            hoverCursor = "BUY_CURSOR"
+        else
+            hoverCursor = "BUY_ERROR_CURSOR"
+        end
+    end
+    if hoverCursor and SetCursor then
+        local ok, applied = pcall(SetCursor, hoverCursor)
+        if ok and applied ~= false then
+            hoverCursorActive = true
+        else
+            ClearHoverCursor()
+        end
+    else
+        ClearHoverCursor()
+    end
+end
+
 local function MarkHoveredItem()
     local _, bag, slot = ItemButtonUnderMouse()
     if not bag or not slot then
@@ -421,6 +487,7 @@ local function UpdateMarkKeys()
         spaceConsumed = false
         keys:EnableKeyboard(false)
         keys:Hide()
+        ClearHoverCursor()
     end
 end
 
@@ -475,13 +542,15 @@ local function WatchBaganatorButton(button)
     PaintBaganatorButton(button)
 end
 
+local function ReadKey(frame, key)
+    return frame[key]
+end
+
 local function SafeField(frame, key)
     if not frame then
         return nil
     end
-    local ok, value = pcall(function()
-        return frame[key]
-    end)
+    local ok, value = pcall(ReadKey, frame, key)
     if ok then
         return value
     end
@@ -511,11 +580,12 @@ local function FrameVisible(frame)
 end
 
 local function WalkBaganator(frame, depth)
-    if not frame or depth > 12 then
+    if not frame or depth > 12 or not FrameVisible(frame) then
         return
     end
-    if SafeField(frame, "BGRisLive") and FrameVisible(frame) then
+    if SafeField(frame, "BGRisLive") then
         WatchBaganatorButton(frame)
+        return
     end
     local children = SafeChildren(frame)
     for i = 1, #children do
@@ -543,17 +613,64 @@ local function IsBaganatorViewName(name)
     return false
 end
 
-local function RefreshBaganator()
+local function TrackBaganatorView(frame)
+    if baganatorViews[frame] then
+        return
+    end
+    baganatorViews[frame] = true
+    if type(frame.HookScript) == "function" then
+        pcall(frame.HookScript, frame, "OnShow", function(self)
+            if db then
+                WalkBaganator(self, 0)
+            end
+        end)
+    end
+end
+
+local function DiscoverBaganatorViews()
     -- UIParent children include forbidden frames. Read Baganator views by name
-    -- instead of calling GetName on every child.
+    -- instead of calling GetName on every child, and cache them so _G is not
+    -- scanned on every bag update.
     for name, frame in pairs(_G) do
         if IsBaganatorViewName(name) and type(frame) == "table" then
-            WalkBaganator(frame, 0)
+            TrackBaganatorView(frame)
+        end
+    end
+    baganatorScanNeeded = false
+    if GetTime then
+        lastBaganatorScan = GetTime()
+    end
+end
+
+local function RefreshBaganator(forceWalk)
+    local needScan = baganatorScanNeeded
+    if not needScan and next(baganatorViews) == nil and _G.Baganator then
+        local now = GetTime and GetTime() or 0
+        if now == 0 or (now - lastBaganatorScan) >= 2 then
+            needScan = true
+        end
+    end
+    if needScan then
+        DiscoverBaganatorViews()
+        forceWalk = true
+    end
+    if forceWalk then
+        for view in pairs(baganatorViews) do
+            WalkBaganator(view, 0)
+        end
+        return
+    end
+    for button in pairs(baganatorButtons) do
+        if FrameVisible(button) then
+            PaintBaganatorButton(button)
         end
     end
 end
 
 local function RefreshBank()
+    if not bankOpen then
+        return
+    end
     local panel = BankFrame and BankFrame.BankPanel
     local pool = panel and panel.itemButtonPool
     if not (pool and pool.EnumerateActive) then
@@ -679,24 +796,35 @@ local function ModeBar()
 end
 
 local function UpdateButtons()
-    local sell = MerchantButton()
-    if sell then
-        local queue = Logic.SellQueue(ScanBags(), Marks())
-        sell:SetLabel("Sell marked (" .. #queue .. ")")
-        sell:SetShown(merchantOpen)
+    if merchantOpen then
+        local sell = MerchantButton()
+        if sell then
+            local queue = Logic.SellQueue(ScanBags(), Marks())
+            sell:SetLabel("Sell marked (" .. #queue .. ")")
+            sell:Show()
+        end
+    elseif ns.merchantButton then
+        ns.merchantButton:Hide()
     end
-    local withdraw = BankButton()
-    if withdraw then
-        withdraw:SetShown(bankOpen)
+    if bankOpen then
+        local withdraw = BankButton()
+        if withdraw then
+            withdraw:Show()
+        end
+    elseif ns.bankButton then
+        ns.bankButton:Hide()
     end
     local bar = ModeBar()
     bar:SetLabel(markMode and "Mark mode: on" or "Mark mode: off")
 end
 
-function ns.Refresh()
+local SyncHoverTicker
+
+function ns.Refresh(forceWalk)
+    hoverBag, hoverSlot = nil, nil
     RefreshBags()
     RefreshBank()
-    RefreshBaganator()
+    RefreshBaganator(forceWalk)
     UpdateButtons()
 end
 
@@ -704,7 +832,13 @@ function ns.SetMarkMode(enabled)
     markMode = enabled and true or false
     Print(markMode and "Mark mode on. Hover a bag or bank item and press Space to mark it." or "Mark mode off.")
     UpdateMarkKeys()
-    ns.Refresh()
+    if SyncHoverTicker then
+        SyncHoverTicker()
+    end
+    if markMode then
+        baganatorScanNeeded = true
+    end
+    ns.Refresh(markMode)
 end
 
 local function EmptyBagSlot()
@@ -930,15 +1064,15 @@ events:RegisterEvent("MERCHANT_SHOW")
 events:RegisterEvent("MERCHANT_CLOSED")
 events:RegisterEvent("BANKFRAME_OPENED")
 events:RegisterEvent("BANKFRAME_CLOSED")
-events:RegisterEvent("BAG_UPDATE")
 events:RegisterEvent("BAG_UPDATE_DELAYED")
 events:RegisterEvent("PLAYERBANKSLOTS_CHANGED")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
 events:RegisterEvent("PLAYER_REGEN_DISABLED")
 events:SetScript("OnEvent", function(_, event, name)
     if event == "ADDON_LOADED" and name == "Baganator" then
+        baganatorScanNeeded = true
         if db then
-            ns.Refresh()
+            ns.Refresh(true)
         end
     elseif event == "ADDON_LOADED" and name == ADDON then
         VendorMarkDB = VendorMarkDB or {}
@@ -954,47 +1088,63 @@ events:SetScript("OnEvent", function(_, event, name)
         ModeBar()
         MinimapButton()
         UpdateMarkKeys()
-        ns.Refresh()
+        baganatorScanNeeded = true
+        ns.Refresh(true)
     elseif event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_REGEN_DISABLED" then
         UpdateMarkKeys()
     elseif event == "MERCHANT_SHOW" then
         merchantOpen = true
-        ns.Refresh()
+        baganatorScanNeeded = true
+        ns.Refresh(true)
     elseif event == "MERCHANT_CLOSED" then
         merchantOpen = false
         selling = false
         ns.Refresh()
     elseif event == "BANKFRAME_OPENED" then
         bankOpen = true
-        ns.Refresh()
+        baganatorScanNeeded = true
+        ns.Refresh(true)
     elseif event == "BANKFRAME_CLOSED" then
         bankOpen = false
         withdrawing = false
         ns.Refresh()
-    elseif event == "BAG_UPDATE" or event == "BAG_UPDATE_DELAYED" or event == "PLAYERBANKSLOTS_CHANGED" then
+    elseif event == "BAG_UPDATE_DELAYED" or event == "PLAYERBANKSLOTS_CHANGED" then
         if db then
             ns.Refresh()
         end
     end
 end)
 
-local paintElapsed = 0
-events:SetScript("OnUpdate", function(_, elapsed)
+local hoverElapsed = 0
+local function OnHoverUpdate(_, elapsed)
     if not markMode or not db then
+        events:SetScript("OnUpdate", nil)
+        ClearHoverCursor()
         return
     end
-    paintElapsed = paintElapsed + (elapsed or 0)
-    if paintElapsed < 0.25 then
+    hoverElapsed = hoverElapsed + (elapsed or 0)
+    if hoverElapsed < 0.05 then
         return
     end
-    paintElapsed = 0
-    ns.Refresh()
-end)
+    hoverElapsed = 0
+    UpdateHoverCursor()
+end
+
+SyncHoverTicker = function()
+    if markMode and db then
+        hoverElapsed = 0.05
+        events:SetScript("OnUpdate", OnHoverUpdate)
+    else
+        hoverElapsed = 0
+        events:SetScript("OnUpdate", nil)
+        ClearHoverCursor()
+    end
+end
 
 if BankPanelItemButtonMixin and BankPanelItemButtonMixin.Refresh then
-    hooksecurefunc(BankPanelItemButtonMixin, "Refresh", function()
-        if db then
-            RefreshBank()
+    hooksecurefunc(BankPanelItemButtonMixin, "Refresh", function(self)
+        if db and bankOpen and self and self.GetBankTabID and self.GetContainerSlotID then
+            PaintButton(self, self:GetBankTabID(), self:GetContainerSlotID())
         end
     end)
 end

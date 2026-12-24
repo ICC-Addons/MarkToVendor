@@ -2,7 +2,7 @@
 ## Title: Mark to Vendor
 ## Notes: Mark bag and bank items for vendor sale, then sell the marked items at a merchant.
 ## Author: Brian
-## Version: 0.1.1
+## Version: 0.1.3
 ## OptionalDeps: Baganator
 ## SavedVariables: VendorMarkDB
 ## SavedVariablesPerCharacter: VendorMarkCharDB
