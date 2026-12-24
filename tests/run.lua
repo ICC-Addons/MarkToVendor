@@ -61,6 +61,102 @@ eq(Logic.ParseSlash("clear"), "clear")
 eq(Logic.ParseSlash("minimap"), "minimap")
 eq(Logic.CountMarks({ a = true, b = true }), 2)
 
+-- Regression: RefreshBaganator must never stack hooksecurefunc on SetItemDetails
+-- (previously caused C stack overflow on keyring bag -2 / unassigned / dummy buttons).
+do
+    local function mockFrame()
+        local f = { scripts = {}, shown = true, children = {} }
+        function f:RegisterEvent() end
+        function f:SetScript(name, fn) self.scripts[name] = fn end
+        function f:Show() self.shown = true end
+        function f:Hide() self.shown = false end
+        function f:SetShown(v) self.shown = not not v end
+        function f:IsShown() return self.shown end
+        function f:IsVisible() return self.shown end
+        function f:SetAllPoints() end
+        function f:SetPoint() end
+        function f:ClearAllPoints() end
+        function f:SetSize() end
+        function f:SetFrameLevel(l) self.level = l end
+        function f:GetFrameLevel() return self.level or 1 end
+        function f:RegisterForClicks() end
+        function f:RegisterForDrag() end
+        function f:EnableMouse() end
+        function f:EnableKeyboard() end
+        function f:SetMovable() end
+        function f:SetClampedToScreen() end
+        function f:SetLabel() end
+        function f:CreateTexture() return mockFrame() end
+        function f:SetColorTexture() end
+        function f:CreateFontString() return mockFrame() end
+        function f:SetText() end
+        function f:SetTextColor() end
+        function f:GetChildren() return unpack(self.children) end
+        return f
+    end
+
+    _G.UIParent = mockFrame()
+    _G.SlashCmdList = {}
+    local eventFrame
+    _G.CreateFrame = function()
+        local f = mockFrame()
+        eventFrame = f
+        return f
+    end
+    _G.C_Container = { GetContainerItemInfo = function() return nil end }
+    local hookCounts = {}
+    _G.hooksecurefunc = function(tbl, key, fn)
+        hookCounts[tbl] = (hookCounts[tbl] or 0) + 1
+        local orig = tbl[key]
+        tbl[key] = function(...)
+            orig(...)
+            fn(...)
+        end
+    end
+    ns.Theme = {
+        TextButton = function() return mockFrame() end,
+    }
+    assert(loadfile(prefix .. "MarkToVendor/Core.lua"))("MarkToVendor", ns)
+    eventFrame.scripts.OnEvent(eventFrame, "ADDON_LOADED", "MarkToVendor")
+
+    local function bagButton(bag, slot, isDummy)
+        local b = mockFrame()
+        b.BGRisLive = true
+        b.isDummy = isDummy
+        b.GetBagID = function() return bag end
+        b.GetID = function() return slot end
+        b.calls = 0
+        b.SetItemDetails = function(self) self.calls = self.calls + 1 end
+        return b
+    end
+
+    local validBtn = bagButton(0, 1, false)
+    local keyringBtn = bagButton(-2, 1, false)
+    local unassignedBtn = bagButton(0, 0, false)
+    local dummyBtn = bagButton(0, 2, true)
+    local view = mockFrame()
+    view.children = { validBtn, keyringBtn, unassignedBtn, dummyBtn }
+    _G.Baganator_SingleViewBackpackViewFrameTest = view
+
+    for _ = 1, 300 do
+        ns.Refresh()
+    end
+
+    eq(hookCounts[validBtn], 1, "valid Baganator button hooked once")
+    eq(hookCounts[keyringBtn], 1, "keyring Baganator button hooked once")
+    eq(hookCounts[unassignedBtn], 1, "unassigned Baganator button hooked once")
+    eq(hookCounts[dummyBtn], nil, "dummy Baganator button never hooked")
+
+    validBtn:SetItemDetails()
+    keyringBtn:SetItemDetails()
+    unassignedBtn:SetItemDetails()
+    eq(validBtn.calls, 1, "valid SetItemDetails ran cleanly")
+    eq(keyringBtn.calls, 1, "keyring SetItemDetails ran cleanly")
+    eq(unassignedBtn.calls, 1, "unassigned SetItemDetails ran cleanly")
+
+    _G.Baganator_SingleViewBackpackViewFrameTest = nil
+end
+
 io.write(string.format("Mark to Vendor tests: %d passed, %d failed, %d total\n", passed, failed, passed + failed))
 if failed > 0 then
     os.exit(1)

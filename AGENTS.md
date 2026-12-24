@@ -1,7 +1,7 @@
 # Mark to Vendor — AI Development Handoff
 
-Last updated: 2026-12-20
-Canonical version: **0.1.0** (World of Warcraft **Forever** `16001`)
+Last updated: 2026-12-24
+Canonical version: **0.1.1** (World of Warcraft **Forever** `16001`)
 Display name: **Mark to Vendor**
 Addon folder: `MarkToVendor`
 Repository: local git only. GitHub repo has not been created. Keep the local project at `C:\Users\Smith\source\repos\ICC-Addons\VendorMark`.
@@ -21,7 +21,7 @@ Mark to Vendor lets the player mark bag and bank items for vendor sale, then sel
 - Quest items and items with no vendor value cannot be marked.
 - Rare or better items require a second sell click within 8 seconds when `VendorMarkDB.confirmRare` is true.
 - Bag refresh must skip a nil item button. Forever can enumerate a bag slot before that slot's button exists.
-- Baganator hides the default bags. Mark mode finds Baganator live item buttons under the mouse with `GetMouseFoci`, the same way Baganator lock mode does. SELL labels still paint onto visible `BGRisLive` buttons. Find Baganator backpack and bank views by their global frame names. Do not call `GetName` on every `UIParent` child; Forever includes forbidden frames there.
+- Baganator hides the default bags. Mark mode finds Baganator live item buttons under the mouse with `GetMouseFoci`, the same way Baganator lock mode does. SELL labels still paint onto visible `BGRisLive` buttons. Find Baganator backpack and bank views by their global frame names. Do not call `GetName` on every `UIParent` child; Forever includes forbidden frames there. Mark each seen button in `baganatorButtons` **before** calling `hooksecurefunc(button, "SetItemDetails", ...)` (and skip `button.isDummy`), so buttons whose slot reads invalid (keyring bag `-2`, main bank `-1`, unassigned slots) are never hooked repeatedly and never cause a `C stack overflow`.
 - The minimap button is created in `Core.lua` as `Mark_to_VendorMinimapButton`. Do not label this addon, its buttons, tooltips, chat text, or slash commands as ICC or ICC Addons.
 - Clicking the minimap button opens a MenuUtil options menu: mark mode, list, clear, sell, and withdraw. Drag moves the button. Position is saved in `VendorMarkDB.minimapAngle`. The button stays visible; an old right-click hide is cleared on load.
 
@@ -58,7 +58,7 @@ cd C:\Users\Smith\source\repos\ICC-Addons\VendorMark
 node C:\Users\Smith\source\repos\.review-tools\lua-run.js tests\run.lua
 ```
 
-Expected result for 0.1.0: **18/18**.
+Expected result for 0.1.1: **25/25**.
 
 Parse Lua 5.1 before shipping:
 

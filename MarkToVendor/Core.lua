@@ -11,8 +11,8 @@ local merchantOpen, bankOpen = false, false
 local markMode = false
 local selling, withdrawing = false, false
 local confirmUntil = 0
-local overlays = {}
-local baganatorButtons = {}
+local overlays = setmetatable({}, { __mode = "k" })
+local baganatorButtons = setmetatable({}, { __mode = "k" })
 local BaganatorSlot
 local spaceHeld = false
 local spaceConsumed = false
@@ -445,25 +445,32 @@ local function PaintBaganatorButton(button)
     end
     local bag, slot = BaganatorSlot(button)
     if not bag or not slot then
+        local overlay = overlays[button]
+        if overlay then
+            overlay:Hide()
+        end
         return
     end
-    baganatorButtons[button] = true
     PaintButton(button, bag, slot)
 end
 
 local function WatchBaganatorButton(button)
-    if not button or baganatorButtons[button] then
-        PaintBaganatorButton(button)
+    if not button or button.isDummy then
         return
     end
-    -- Baganator copies button methods when the button is created, so a later
-    -- mixin hook never sees buttons that already exist.
-    if button.SetItemDetails then
-        hooksecurefunc(button, "SetItemDetails", function(self)
-            if db then
-                PaintBaganatorButton(self)
-            end
-        end)
+    if not baganatorButtons[button] then
+        -- Mark before hooking so buttons without a valid bag/slot (e.g. keyring
+        -- bag -2, main bank -1, or unassigned slots) are never hooked more than once.
+        baganatorButtons[button] = true
+        -- Baganator copies button methods when the button is created, so a later
+        -- mixin hook never sees buttons that already exist.
+        if button.SetItemDetails then
+            hooksecurefunc(button, "SetItemDetails", function(self)
+                if db then
+                    PaintBaganatorButton(self)
+                end
+            end)
+        end
     end
     PaintBaganatorButton(button)
 end

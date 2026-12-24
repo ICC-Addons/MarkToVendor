@@ -1,6 +1,6 @@
 # Mark to Vendor
 
-World of Warcraft addon for **Forever** (Interface `16001`), version `0.1.0`. It works like Diablo IV salvage marking, except the marked items are sold to a vendor.
+World of Warcraft addon for **Forever** (Interface `16001`), version `0.1.1`. It works like Diablo IV salvage marking, except the marked items are sold to a vendor.
 
 Mark items in your bags and bank. When a merchant window is open, **Sell marked** vendors every marked item that is currently in your bags.
 
