@@ -105,7 +105,12 @@ function T.TextButton(parent, label, size)
     b:SetSize(b.label:GetStringWidth() + 20, 22)
     b:SetScript("OnDisable", function(self) self.label:SetTextColor(C.dim[1], C.dim[2], C.dim[3]); self:SetAlpha(0.6) end)
     b:SetScript("OnEnable", function(self) self.label:SetTextColor(C.text[1], C.text[2], C.text[3]); self:SetAlpha(1) end)
-    function b:SetLabel(text) self.label:SetText(text) end
+    function b:SetLabel(text)
+        self.label:SetText(text)
+        if self.label.GetStringWidth then
+            self:SetWidth(max(80, self.label:GetStringWidth() + 20))
+        end
+    end
     return b
 end
 

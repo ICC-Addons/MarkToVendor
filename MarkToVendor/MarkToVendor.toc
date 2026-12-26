@@ -1,8 +1,8 @@
-## Interface: 16001
+## Interface: 16001, 120100, 120105, 120107
 ## Title: Mark to Vendor
 ## Notes: Mark bag and bank items for vendor sale, then sell the marked items at a merchant.
 ## Author: Brian
-## Version: 0.1.3
+## Version: 0.1.7
 ## OptionalDeps: Baganator
 ## SavedVariables: VendorMarkDB
 ## SavedVariablesPerCharacter: VendorMarkCharDB

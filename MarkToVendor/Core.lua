@@ -14,6 +14,8 @@ local confirmUntil = 0
 local overlays = setmetatable({}, { __mode = "k" })
 local baganatorButtons = setmetatable({}, { __mode = "k" })
 local baganatorViews = setmetatable({}, { __mode = "k" })
+local bagModeButtons = setmetatable({}, { __mode = "k" })
+ns.bagModeButtons = bagModeButtons
 local baganatorScanNeeded = true
 local lastBaganatorScan = 0
 local BaganatorSlot
@@ -613,27 +615,72 @@ local function IsBaganatorViewName(name)
     return false
 end
 
-local function TrackBaganatorView(frame)
+local EnsureBagModeButton
+local StyleModeButton
+
+local function TrackBaganatorView(frame, name)
     if baganatorViews[frame] then
         return
     end
     baganatorViews[frame] = true
+    if EnsureBagModeButton and type(name) == "string" and name:find("BackpackViewFrame", 1, true) then
+        EnsureBagModeButton(frame)
+    end
     if type(frame.HookScript) == "function" then
         pcall(frame.HookScript, frame, "OnShow", function(self)
             if db then
                 WalkBaganator(self, 0)
+                if StyleModeButton and bagModeButtons[self] then
+                    StyleModeButton(bagModeButtons[self])
+                end
             end
         end)
     end
 end
 
+local function IsFrameObject(obj)
+    if type(obj) ~= "table" then
+        return false
+    end
+    local isType = SafeField(obj, "IsObjectType")
+    if type(isType) == "function" then
+        local ok, res = pcall(isType, obj, "Frame")
+        return ok and res and true or false
+    end
+    return type(SafeField(obj, "GetChildren")) == "function"
+end
+
+local function IsTopLevelBaganatorView(frame)
+    if not IsFrameObject(frame) then
+        return false
+    end
+    local getParent = SafeField(frame, "GetParent")
+    if type(getParent) == "function" then
+        local ok, parent = pcall(getParent, frame)
+        if ok and parent ~= nil and parent ~= UIParent then
+            return false
+        end
+    end
+    local isType = SafeField(frame, "IsObjectType")
+    if type(isType) == "function" then
+        for _, sub in ipairs({ "Button", "EditBox", "ScrollFrame", "Slider", "StatusBar" }) do
+            local ok, res = pcall(isType, frame, sub)
+            if ok and res then
+                return false
+            end
+        end
+    end
+    return true
+end
+
 local function DiscoverBaganatorViews()
     -- UIParent children include forbidden frames. Read Baganator views by name
     -- instead of calling GetName on every child, and cache them so _G is not
-    -- scanned on every bag update.
+    -- scanned on every bag update. Only keep top-level Frame views (skipping
+    -- named child Textures, FontStrings, EditBoxes, and Buttons).
     for name, frame in pairs(_G) do
-        if IsBaganatorViewName(name) and type(frame) == "table" then
-            TrackBaganatorView(frame)
+        if IsBaganatorViewName(name) and IsTopLevelBaganatorView(frame) then
+            TrackBaganatorView(frame, name)
         end
     end
     baganatorScanNeeded = false
@@ -687,8 +734,11 @@ local function MerchantButton()
     if ns.sellButton or not MerchantFrame then
         return ns.sellButton
     end
-    local button = T.TextButton(MerchantFrame, "Sell marked")
-    button:SetPoint("BOTTOMLEFT", MerchantFrame, "BOTTOMLEFT", 168, 32)
+    local button = T.TextButton(MerchantFrame, "Sell marked (0)")
+    if T.Flat and T.C then
+        T.Flat(button, T.C.bg, T.C.accent)
+    end
+    button:SetPoint("TOPRIGHT", MerchantFrame, "BOTTOMRIGHT", -6, -4)
     button:SetScript("OnClick", function()
         ns.SellMarked()
     end)
@@ -701,6 +751,9 @@ local function BankButton()
         return ns.withdrawButton
     end
     local button = T.TextButton(BankFrame, "Withdraw marked")
+    if T.Flat and T.C then
+        T.Flat(button, T.C.bg, T.C.accent)
+    end
     button:SetPoint("TOPRIGHT", BankFrame, "BOTTOMRIGHT", -12, -4)
     button:SetScript("OnClick", function()
         ns.WithdrawMarked()
@@ -782,15 +835,70 @@ local function MinimapButton()
     return button
 end
 
+StyleModeButton = function(button)
+    if not button then
+        return
+    end
+    button:SetLabel(markMode and "Mark mode: on" or "Mark mode: off")
+    if T.Flat and T.C then
+        if markMode then
+            T.Flat(button, { 0.28, 0.21, 0.05, 0.97 }, T.C.accent)
+        else
+            T.Flat(button, T.C.bg, T.C.border)
+        end
+    end
+end
+
+EnsureBagModeButton = function(host)
+    if not IsFrameObject(host) or bagModeButtons[host] then
+        return bagModeButtons[host]
+    end
+    local ok, button = pcall(T.TextButton, host, "Mark mode: off")
+    if not ok or not button then
+        return nil
+    end
+    button:SetPoint("TOPRIGHT", host, "BOTTOMRIGHT", -6, -4)
+    button:SetScript("OnClick", function()
+        ns.SetMarkMode(not markMode)
+    end)
+    button:SetScript("OnEnter", function(self)
+        if not GameTooltip then
+            return
+        end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Mark to Vendor", 1, 0.78, 0.25)
+        GameTooltip:AddLine("Click to toggle Mark mode. Hover items and press Space to mark for sale.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    button:SetScript("OnLeave", function()
+        if GameTooltip then
+            GameTooltip:Hide()
+        end
+    end)
+    StyleModeButton(button)
+    bagModeButtons[host] = button
+    return button
+end
+
+local function EnsureDefaultBagModeButtons()
+    if ContainerFrameCombinedBags then
+        EnsureBagModeButton(ContainerFrameCombinedBags)
+    end
+    if ContainerFrame1 then
+        EnsureBagModeButton(ContainerFrame1)
+    end
+end
+
 local function ModeBar()
     if ns.modeBar then
         return ns.modeBar
     end
-    local bar = T.TextButton(UIParent, "Mark mode")
+    local bar = T.TextButton(UIParent, "Mark mode: off")
     bar:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -220, 140)
     bar:SetScript("OnClick", function()
         ns.SetMarkMode(not markMode)
     end)
+    StyleModeButton(bar)
     ns.modeBar = bar
     return bar
 end
@@ -803,19 +911,32 @@ local function UpdateButtons()
             sell:SetLabel("Sell marked (" .. #queue .. ")")
             sell:Show()
         end
-    elseif ns.merchantButton then
-        ns.merchantButton:Hide()
+    elseif ns.sellButton then
+        ns.sellButton:Hide()
     end
     if bankOpen then
         local withdraw = BankButton()
         if withdraw then
             withdraw:Show()
         end
-    elseif ns.bankButton then
-        ns.bankButton:Hide()
+    elseif ns.withdrawButton then
+        ns.withdrawButton:Hide()
     end
-    local bar = ModeBar()
-    bar:SetLabel(markMode and "Mark mode: on" or "Mark mode: off")
+    EnsureDefaultBagModeButtons()
+    local hasBagButton = false
+    for _, button in pairs(bagModeButtons) do
+        hasBagButton = true
+        StyleModeButton(button)
+    end
+    if hasBagButton then
+        if ns.modeBar then
+            ns.modeBar:Hide()
+        end
+    else
+        local bar = ModeBar()
+        StyleModeButton(bar)
+        bar:Show()
+    end
 end
 
 local SyncHoverTicker
@@ -1085,7 +1206,6 @@ events:SetScript("OnEvent", function(_, event, name)
         db.minimapHidden = nil
         chardb.marks = chardb.marks or {}
     elseif event == "PLAYER_LOGIN" then
-        ModeBar()
         MinimapButton()
         UpdateMarkKeys()
         baganatorScanNeeded = true
@@ -1147,4 +1267,21 @@ if BankPanelItemButtonMixin and BankPanelItemButtonMixin.Refresh then
             PaintButton(self, self:GetBankTabID(), self:GetContainerSlotID())
         end
     end)
+end
+
+local function OnBagsToggled()
+    if db and next(baganatorViews) == nil and _G.Baganator then
+        baganatorScanNeeded = true
+        RefreshBaganator(true)
+        UpdateButtons()
+    end
+end
+
+if hooksecurefunc then
+    if type(_G.ToggleAllBags) == "function" then
+        hooksecurefunc("ToggleAllBags", OnBagsToggled)
+    end
+    if type(_G.OpenAllBags) == "function" then
+        hooksecurefunc("OpenAllBags", OnBagsToggled)
+    end
 end

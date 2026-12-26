@@ -5,7 +5,7 @@ ns = ns or {}
 local Logic = {}
 ns.Logic = Logic
 
-Logic.VERSION = "0.1.3"
+Logic.VERSION = "0.1.7"
 Logic.CONFIRM_QUALITY = 3 -- Rare or better asks for a second click.
 
 function Logic.IsSecret(value)

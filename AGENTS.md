@@ -1,7 +1,7 @@
 # Mark to Vendor — AI Development Handoff
 
-Last updated: 2026-12-24
-Canonical version: **0.1.3** (World of Warcraft **Forever** `16001`)
+Last updated: 2026-12-25
+Canonical version: **0.1.7** (World of Warcraft **Forever** `16001` & **Retail** `120100, 120105, 120107`)
 Display name: **Mark to Vendor**
 Addon folder: `MarkToVendor`
 Repository: local git only. GitHub repo has not been created. Keep the local project at `C:\Users\Smith\source\repos\ICC-Addons\VendorMark`.
@@ -11,17 +11,17 @@ This file is the entry point for an AI agent picking up Mark to Vendor. Read it 
 
 ## What Mark to Vendor does
 
-Mark to Vendor lets the player mark bag and bank items for vendor sale, then sell the marked bag items from a merchant window. It is a Forever-only addon. The in-game name is **Mark to Vendor**. Do not label it VendorMark or ICC VendorMark.
+Mark to Vendor lets the player mark bag and bank items for vendor sale, then sell the marked bag items from a merchant window. It supports World of Warcraft **Forever** (`16001`) and **Retail** (`120100, 120105, 120107`). The in-game name is **Mark to Vendor**. Do not label it VendorMark or ICC VendorMark.
 
-- Mark mode: `/mtv mark` or the **Mark mode** button. While it is on, hover a bag or bank item and press Space to toggle the sale mark. The addon finds the item button with `GetMouseFoci` and consumes Space only while the mouse is over an item. While hovering a bag or bank item in mark mode (out of combat, not dragging an item or typing in chat), the cursor changes to `BUY_CURSOR` for markable/marked items and `BUY_ERROR_CURSOR` for unmarkable items, and resets with `ResetCursor()` when leaving the item or exiting mark mode. Bag clicks keep their normal pickup behavior. The SELL overlay is visual only and does not take mouse clicks.
+- Mark mode: `/mtv mark` or the **Mark mode** button anchored below the bottom-right edge of the bags window (attached to each Baganator backpack view frame as well as Blizzard's `ContainerFrameCombinedBags` / `ContainerFrame1`, hiding the old floating `UIParent` button whenever a bag-attached button exists). While it is on, hover a bag or bank item and press Space to toggle the sale mark. The addon finds the item button with `GetMouseFoci` and consumes Space only while the mouse is over an item. While hovering a bag or bank item in mark mode (out of combat, not dragging an item or typing in chat), the cursor changes to `BUY_CURSOR` for markable/marked items and `BUY_ERROR_CURSOR` for unmarkable items, and resets with `ResetCursor()` when leaving the item or exiting mark mode. Bag clicks keep their normal pickup behavior. The SELL overlay is visual only and does not take mouse clicks.
 - Space stays with the game while chat or another edit box is focused, and while the mouse is away from bag and bank items. In combat, Space stays with the game because `SetPropagateKeyboardInput` is blocked.
 - Marks are stored per character in `VendorMarkCharDB.marks`, keyed by item GUID from `C_Item.GetItemGUID`. Those saved-variable names are kept so existing marks survive the rename.
-- **Sell marked** appears on `MerchantFrame` while the merchant is open. Selling uses `C_Container.UseContainerItem` on bag slots, one item every 0.20 seconds.
+- **Sell marked** sits just below `MerchantFrame`'s `BOTTOMRIGHT` (`-6, -4`, with a solid dark backdrop and gold accent border) so it never overlaps the Buyback/Repair strip, and `T.TextButton:SetLabel` auto-resizes button width to fit the label text. Selling uses `C_Container.UseContainerItem` on bag slots, one item every 0.20 seconds.
 - Merchants sell from bags. Marked bank items stay marked until **Withdraw marked** moves them into free bag slots while the bank is open.
 - Quest items and items with no vendor value cannot be marked.
 - Rare or better items require a second sell click within 8 seconds when `VendorMarkDB.confirmRare` is true.
 - Bag refresh must skip a nil item button. Forever can enumerate a bag slot before that slot's button exists.
-- Baganator hides the default bags. Mark mode finds Baganator live item buttons under the mouse with `GetMouseFoci`, the same way Baganator lock mode does. SELL labels still paint onto visible `BGRisLive` buttons. Find Baganator backpack and bank views by their global frame names and cache them in `baganatorViews` (with `HookScript("OnShow")`) so `_G` is never scanned on every bag update. Mark each seen button in `baganatorButtons` **before** calling `hooksecurefunc(button, "SetItemDetails", ...)` (and skip `button.isDummy`), so buttons whose slot reads invalid (keyring bag `-2`, main bank `-1`, unassigned slots) are never hooked repeatedly and never cause a `C stack overflow`. Detach `OnUpdate` completely when mark mode is off; only throttle hover cursor checks at 20 Hz while mark mode is on, and never poll `ns.Refresh()` in `OnUpdate`.
+- Baganator hides the default bags. Mark mode finds Baganator live item buttons under the mouse with `GetMouseFoci`, the same way Baganator lock mode does. SELL labels still paint onto visible `BGRisLive` buttons. Find Baganator backpack and bank views by their global frame names and cache them in `baganatorViews` (with `HookScript("OnShow")`) so `_G` is never scanned on every bag update. `DiscoverBaganatorViews` must filter with `IsTopLevelBaganatorView` (requiring `IsObjectType("Frame")` and `parent == UIParent`, and rejecting `Texture`, `FontString`, `Button`, `EditBox`, `ScrollFrame`, `Slider`, `StatusBar`, etc.) so named child widgets like `Baganator_SingleViewBackpackViewFrameblizzard_blackSearchIcon` (a `Texture`) are never treated as views or passed as a `CreateFrame` parent. Mark each seen button in `baganatorButtons` **before** calling `hooksecurefunc(button, "SetItemDetails", ...)` (and skip `button.isDummy`), so buttons whose slot reads invalid (keyring bag `-2`, main bank `-1`, unassigned slots) are never hooked repeatedly and never cause a `C stack overflow`. Detach `OnUpdate` completely when mark mode is off; only throttle hover cursor checks at 20 Hz while mark mode is on, and never poll `ns.Refresh()` in `OnUpdate`.
 - The minimap button is created in `Core.lua` as `Mark_to_VendorMinimapButton`. Do not label this addon, its buttons, tooltips, chat text, or slash commands as ICC or ICC Addons.
 - Clicking the minimap button opens a MenuUtil options menu: mark mode, list, clear, sell, and withdraw. Drag moves the button. Position is saved in `VendorMarkDB.minimapAngle`. The button stays visible; an old right-click hide is cleared on load.
 
@@ -29,12 +29,12 @@ Mark to Vendor lets the player mark bag and bank items for vendor sale, then sel
 
 | Path | Responsibility |
 | --- | --- |
-| `MarkToVendor/MarkToVendor.toc` | Load order and version. Interface `16001`. Title is `Mark to Vendor`. |
+| `MarkToVendor/MarkToVendor.toc` | Load order and version. Interfaces `16001, 120100, 120105, 120107`. Title is `Mark to Vendor`. |
 | `MarkToVendor/Theme.lua` | Window theme for this local addon. Do not add ICC labels, `/icc`, or `ICCAddons` frame names. |
 | `MarkToVendor/Logic.lua` | Pure mark, sell-queue, confirm, and slash parsing. No WoW API calls. |
 | `MarkToVendor/Core.lua` | Saved marks, bag/bank scans, Space-to-mark, overlays, merchant and bank buttons, sell and withdraw queues. |
 | `tests/run.lua` | Headless logic tests. |
-| `install.ps1` | Copies `MarkToVendor/` to the Forever AddOns folder. |
+| `install.ps1` | Copies `MarkToVendor/` to the Forever AddOns folder (or Retail via `-AddOnsPath`). |
 | `README.md` | User-facing install and command notes. |
 
 `MarkToVendor/` is the only folder that ships.
@@ -58,7 +58,7 @@ cd C:\Users\Smith\source\repos\ICC-Addons\VendorMark
 node C:\Users\Smith\source\repos\.review-tools\lua-run.js tests\run.lua
 ```
 
-Expected result for 0.1.3: **37/37**.
+Expected result for 0.1.7: **50/50**.
 
 Parse Lua 5.1 before shipping:
 
@@ -72,11 +72,17 @@ node -e "const fs=require('fs'), luaparse=require('./.review-tools/node_modules/
 ```powershell
 cd C:\Users\Smith\source\repos\ICC-Addons\VendorMark
 .\install.ps1
+# Retail (Midnight):
+.\install.ps1 -AddOnsPath 'E:\World of Warcraft\_retail_\Interface\AddOns'
 ```
 
-That copies `MarkToVendor\` to:
+By default that copies `MarkToVendor\` to:
 
 `H:\WOW Classic\World of Warcraft\_forever_\Interface\AddOns\MarkToVendor`
+
+And with `-AddOnsPath` to Retail:
+
+`E:\World of Warcraft\_retail_\Interface\AddOns\MarkToVendor`
 
 Remove any leftover `AddOns\VendorMark` folder so the old name does not stay in the addon list.
 

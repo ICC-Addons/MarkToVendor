@@ -74,8 +74,8 @@ do
         function f:IsShown() return self.shown end
         function f:IsVisible() return self.shown end
         function f:SetAllPoints() end
-        function f:SetPoint() end
-        function f:ClearAllPoints() end
+        function f:SetPoint(...) self.point = { ... } end
+        function f:ClearAllPoints() self.point = nil end
         function f:SetSize() end
         function f:SetFrameLevel(l) self.level = l end
         function f:GetFrameLevel() return self.level or 1 end
@@ -87,7 +87,7 @@ do
         function f:EnableKeyboard() end
         function f:SetMovable() end
         function f:SetClampedToScreen() end
-        function f:SetLabel() end
+        function f:SetLabel(t) self.labelText = t end
         function f:CreateTexture() return mockFrame() end
         function f:SetColorTexture() end
         function f:CreateFontString() return mockFrame() end
@@ -140,10 +140,27 @@ do
     local view = mockFrame()
     view.children = { validBtn, keyringBtn, unassignedBtn, dummyBtn }
     _G.Baganator_SingleViewBackpackViewFrameTest = view
+    -- Named child Texture / EditBox matching the Baganator prefix must be skipped (never passed to CreateFrame).
+    local fakeSearchIcon = {
+        IsObjectType = function(_, t) return t == "Texture" end,
+        GetParent = function() return view end,
+    }
+    local fakeSearchBox = {
+        IsObjectType = function(_, t) return t == "Frame" or t == "EditBox" end,
+        GetParent = function() return view end,
+        GetChildren = function() return end,
+    }
+    _G.Baganator_SingleViewBackpackViewFrameTestSearchIcon = fakeSearchIcon
+    _G.Baganator_SingleViewBackpackViewFrameTestSearchBox = fakeSearchBox
 
     for _ = 1, 300 do
         ns.Refresh()
     end
+
+    eq(ns.bagModeButtons[fakeSearchIcon], nil, "SearchIcon Texture never gets a bag mode button")
+    eq(ns.bagModeButtons[fakeSearchBox], nil, "child SearchBox EditBox never gets a bag mode button")
+    _G.Baganator_SingleViewBackpackViewFrameTestSearchIcon = nil
+    _G.Baganator_SingleViewBackpackViewFrameTestSearchBox = nil
 
     eq(hookCounts[validBtn], 1, "valid Baganator button hooked once")
     eq(hookCounts[keyringBtn], 1, "keyring Baganator button hooked once")
@@ -240,6 +257,32 @@ do
     end
     ns.Refresh()
     eq(containerReads, 0, "Refresh with no marks makes zero GetContainerItemInfo calls")
+
+    -- Merchant button sits cleanly below MerchantFrame BOTTOMRIGHT (clear of Buyback) and hides on close.
+    _G.MerchantFrame = mockFrame()
+    eventFrame.scripts.OnEvent(eventFrame, "MERCHANT_SHOW")
+    ok(ns.sellButton ~= nil and ns.sellButton:IsShown(), "Sell marked button created and shown on MERCHANT_SHOW")
+    eq(ns.sellButton.point and ns.sellButton.point[1], "TOPRIGHT", "Sell marked anchored TOPRIGHT")
+    eq(ns.sellButton.point and ns.sellButton.point[3], "BOTTOMRIGHT", "Sell marked anchored below MerchantFrame BOTTOMRIGHT")
+    eventFrame.scripts.OnEvent(eventFrame, "MERCHANT_CLOSED")
+    eq(ns.sellButton:IsShown(), false, "Sell marked button hidden on MERCHANT_CLOSED")
+    _G.MerchantFrame = nil
+
+    -- Bags window Mark mode button attaches to Baganator backpack view & Blizzard bags and toggles mark mode.
+    local bagBtn = ns.bagModeButtons[view]
+    ok(bagBtn ~= nil, "Mark mode button attached to Baganator backpack view")
+    eq(bagBtn.point and bagBtn.point[1], "TOPRIGHT", "Bag Mark mode button anchored TOPRIGHT")
+    eq(bagBtn.point and bagBtn.point[3], "BOTTOMRIGHT", "Bag Mark mode button below bags BOTTOMRIGHT")
+    eq(bagBtn.labelText, "Mark mode: off", "Bag Mark mode button starts off")
+    bagBtn.scripts.OnClick(bagBtn)
+    eq(bagBtn.labelText, "Mark mode: on", "Clicking Bag Mark mode button turns mark mode on")
+    bagBtn.scripts.OnClick(bagBtn)
+    eq(bagBtn.labelText, "Mark mode: off", "Clicking again turns mark mode off")
+
+    _G.ContainerFrameCombinedBags = mockFrame()
+    ns.Refresh()
+    ok(ns.bagModeButtons[_G.ContainerFrameCombinedBags] ~= nil, "Mark mode button attached to Blizzard combined bags")
+    _G.ContainerFrameCombinedBags = nil
 end
 
 io.write(string.format("Mark to Vendor tests: %d passed, %d failed, %d total\n", passed, failed, passed + failed))
