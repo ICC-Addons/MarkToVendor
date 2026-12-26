@@ -4,7 +4,7 @@ Last updated: 2026-12-25
 Canonical version: **0.1.7** (World of Warcraft **Forever** `16001` & **Retail** `120100, 120105, 120107`)
 Display name: **Mark to Vendor**
 Addon folder: `MarkToVendor`
-Repository: local git only. GitHub repo has not been created. Keep the local project at `C:\Users\Smith\source\repos\ICC-Addons\VendorMark`.
+Repository: https://github.com/ICC-Addons/MarkToVendor (local checkout at `C:\Users\Smith\source\repos\ICC-Addons\VendorMark`).
 Owner: Brian Smith
 
 This file is the entry point for an AI agent picking up Mark to Vendor. Read it before changing code, and keep it current when behavior, test commands, or deploy paths change.
@@ -93,7 +93,6 @@ After deploying, `/reload` and enable **Mark to Vendor**. In-game validation is 
 - Selling from the bank directly is not supported by the merchant. Bank items must be withdrawn first.
 - Mark mode finds the hovered bag or bank button with `GetMouseFoci`. SELL labels still depend on finding those buttons. If a future Forever UI stops exposing `GetMouseFoci`, `ContainerFrameUtil_EnumerateContainerFrames`, or `BankFrame.BankPanel.itemButtonPool`, marking and labels need a new hook. Space is consumed only while mark mode is on and the mouse is over an item.
 - Space-to-mark, merchant sell, and bank withdraw still need an in-game pass after `/reload`.
-- The GitHub repo has not been created. Do not push until Brian asks.
 
 ## AI handoff checklist
 
